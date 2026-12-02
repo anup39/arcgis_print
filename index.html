@@ -33,6 +33,15 @@
       <arcgis-expand slot="top-right" expand-icon="upload" expand-tooltip="Add a shapefile" expanded>
         <calcite-panel heading="Add a shapefile" description="Create a FeatureLayer from a zipped shapefile.">
           <div class="upload-content">
+            <calcite-label>
+              Crown Lands cadastral
+              <calcite-switch id="cadastral-toggle" checked></calcite-switch>
+            </calcite-label>
+            <calcite-button id="cadastral-sign-in" appearance="outline" width="full">Sign in to cadastral layer</calcite-button>
+            <calcite-notice id="cadastral-status" kind="danger" icon="exclamation-mark-triangle" hidden>
+              <div slot="title">Cadastral layer unavailable</div>
+              <div slot="message" id="cadastral-error"></div>
+            </calcite-notice>
             <calcite-button
               href="/javascript/latest/assets/sample-code/layers-featurelayer-shapefile/drp_county_boundary.zip"
               download
@@ -52,6 +61,10 @@
                 Download the sample or choose your own .zip file. Files are sent to ArcGIS Online to generate features.
               </div>
             </calcite-notice>
+            <div id="extent-details" hidden>
+              <strong>Loaded shapefile extent</strong>
+              <pre id="extent-values" style="white-space: pre-wrap; overflow-wrap: anywhere;"></pre>
+            </div>
             <calcite-link
               href="https://doc.esri.com/en/arcgis-online/latest/reference/shapefiles.html"
               target="_blank"
@@ -66,12 +79,19 @@
     </arcgis-map>
 
     <script type="module">
-      const [request, FeatureLayer, Field, Graphic] = await $arcgis.import([
+      const [request, FeatureLayer, Field, Graphic, Polygon, MapImageLayer, identityManager, ServerInfo, urlUtils] = await $arcgis.import([
         "@arcgis/core/request.js",
         "@arcgis/core/layers/FeatureLayer.js",
         "@arcgis/core/layers/support/Field.js",
         "@arcgis/core/Graphic.js",
+        "@arcgis/core/geometry/Polygon.js",
+        "@arcgis/core/layers/MapImageLayer.js",
+        "@arcgis/core/identity/IdentityManager.js",
+        "@arcgis/core/identity/ServerInfo.js",
+        "@arcgis/core/core/urlUtils.js",
       ]);
+
+
 
       const portalUrl = "https://www.arcgis.com";
       const viewElement = document.querySelector("arcgis-map");
@@ -80,7 +100,71 @@
       const status = document.getElementById("upload-status");
       const statusTitle = document.getElementById("status-title");
       const statusMessage = document.getElementById("status-message");
+      const extentDetails = document.getElementById("extent-details");
+      const extentValues = document.getElementById("extent-values");
+      let shapefileExtent = null;
       await viewElement.viewOnReady();
+
+      identityManager.registerServers([new ServerInfo({
+        server: "https://spatial.industry.nsw.gov.au/arcgis",
+        tokenServiceUrl: "https://spatial.industry.nsw.gov.au/arcgis/tokens/",
+        hasServer: true,
+        currentVersion: 10.91,
+      })]);
+      let cadastralLayer = new MapImageLayer({
+        title: "Crown Lands cadastral",
+        url: "https://spatial.industry.nsw.gov.au/arcgis/rest/services/CrownLands/CrownView_Cadastral/MapServer",
+        visible: true,
+      });
+      viewElement.map.add(cadastralLayer, 0);
+      const cadastralToggle = document.getElementById("cadastral-toggle");
+      cadastralToggle.addEventListener("calciteSwitchChange", () => {
+        cadastralLayer.visible = cadastralToggle.checked;
+      });
+      cadastralLayer.load().catch((error) => {
+        const cadastralStatus = document.getElementById("cadastral-status");
+        document.getElementById("cadastral-error").textContent =
+          "This service requires ArcGIS authentication. Use the sign-in button to connect or retry. " +
+          `Request error: ${error.message}`;
+        cadastralStatus.hidden = false;
+        cadastralStatus.open = true;
+        console.error("Cadastral layer failed to load", error);
+      });
+      const signInButton = document.getElementById("cadastral-sign-in");
+      signInButton.addEventListener("click", async () => {
+        signInButton.loading = true;
+        signInButton.disabled = true;
+        const cadastralStatus = document.getElementById("cadastral-status");
+        try {
+          await identityManager.getCredential(cadastralLayer.url);
+          // A failed layer may retain its load error; replace it after sign-in.
+          const authenticatedLayer = new MapImageLayer({
+            title: cadastralLayer.title,
+            url: cadastralLayer.url,
+            visible: cadastralToggle.checked,
+          });
+          try {
+            await authenticatedLayer.load();
+          } catch (error) {
+            authenticatedLayer.destroy();
+            throw error;
+          }
+          viewElement.map.remove(cadastralLayer);
+          cadastralLayer.destroy();
+          cadastralLayer = authenticatedLayer;
+          viewElement.map.add(cadastralLayer, 0);
+          cadastralStatus.hidden = true;
+          cadastralStatus.open = false;
+        } catch (error) {
+          document.getElementById("cadastral-error").textContent =
+            `Unable to sign in or load the cadastral layer: ${error.message}`;
+          cadastralStatus.hidden = false;
+          cadastralStatus.open = true;
+        } finally {
+          signInButton.loading = false;
+          signInButton.disabled = false;
+        }
+      });
 
       chooseButton.addEventListener("click", () => fileInput.click());
       fileInput.addEventListener("change", async () => {
@@ -151,10 +235,10 @@
           body,
           responseType: "json",
         });
-        addShapefileToMap(response.data.featureCollection);
+        await addShapefileToMap(response.data.featureCollection);
       }
 
-      function addShapefileToMap(featureCollection) {
+      async function addShapefileToMap(featureCollection) {
         // add the shapefile to the map and zoom to the feature collection extent
         // if you want to persist the feature collection when you reload browser, you could store the
         // collection in local storage by serializing the layer using featureLayer.toJson()
@@ -176,7 +260,58 @@
           return featureLayer;
           // associate the feature with the popup on click to enable highlight and zoom to
         });
-        viewElement.map.addMany(layers);
+        // Query all features in each layer, then combine their bounds.
+        await Promise.all(layers.map((layer) => layer.load()));
+        const results = await Promise.all(layers.map((layer) => layer.queryExtent()));
+        const combinedExtent = results.reduce((extent, result) => {
+          if (!result.extent) return extent;
+          return extent ? extent.union(result.extent) : result.extent.clone();
+        }, null);
+        if (!combinedExtent) {
+          throw new Error("The shapefile contains no features with a spatial extent.");
+        }
+
+        const extentLayer = new FeatureLayer({
+          title: "Shapefile extent",
+          geometryType: "polygon",
+          spatialReference: combinedExtent.spatialReference,
+          objectIdField: "ObjectID",
+          fields: [
+            { name: "ObjectID", type: "oid" },
+            { name: "xmin", type: "double" },
+            { name: "ymin", type: "double" },
+            { name: "xmax", type: "double" },
+            { name: "ymax", type: "double" },
+          ],
+          source: [new Graphic({
+            geometry: Polygon.fromExtent(combinedExtent),
+            attributes: {
+              ObjectID: 1,
+              xmin: combinedExtent.xmin,
+              ymin: combinedExtent.ymin,
+              xmax: combinedExtent.xmax,
+              ymax: combinedExtent.ymax,
+            },
+          })],
+          renderer: {
+            type: "simple",
+            symbol: {
+              type: "simple-fill",
+              color: [255, 193, 7, 0.08],
+              outline: { color: [255, 193, 7, 1], width: 2, style: "dash" },
+            },
+          },
+          popupTemplate: {
+            title: "Shapefile extent",
+            content: "xmin: {xmin}<br>ymin: {ymin}<br>xmax: {xmax}<br>ymax: {ymax}",
+          },
+        });
+        await extentLayer.load();
+        viewElement.map.addMany([...layers, extentLayer]);
+        shapefileExtent = combinedExtent;
+        extentValues.textContent = JSON.stringify(shapefileExtent.toJSON(), null, 2);
+        extentDetails.hidden = false;
+        console.log("Loaded shapefile extent:", shapefileExtent.toJSON());
         viewElement.goTo(sourceGraphics).catch((error) => {
           if (error.name != "AbortError") {
             console.error(error);
