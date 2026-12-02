@@ -36,6 +36,9 @@ class Handler(BaseHTTPRequestHandler):
     def handle_request(self):
         # Only serve this app; do not expose project files or the Git directory.
         path = urlsplit(self.path)
+        if path.path == "/tile-export.mjs" and self.command == "GET":
+            self.reply(200, Path(__file__).with_name("tile-export.mjs").read_bytes(), "text/javascript; charset=utf-8")
+            return
         if path.path in ("/", "/index.html") and self.command == "GET":
             self.reply(200, Path(__file__).with_name("index.html").read_bytes(), "text/html; charset=utf-8")
             return
