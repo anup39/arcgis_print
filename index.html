@@ -90,7 +90,7 @@
     </arcgis-map>
 
     <script type="module">
-      import { planTiles, makeZip, worldFile } from "./tile-export.mjs";
+      import { planTiles, makeZip, worldFile, drawShapefile } from "./tile-export.mjs";
       const [request, FeatureLayer, Field, Graphic, Polygon, MapImageLayer, identityManager, ServerInfo, urlUtils, MediaLayer, ImageElement, ExtentAndRotationGeoreference, Extent] = await $arcgis.import([
         "@arcgis/core/request.js",
         "@arcgis/core/layers/FeatureLayer.js",
@@ -120,6 +120,7 @@
       const extentDetails = document.getElementById("extent-details");
       const extentValues = document.getElementById("extent-values");
       let shapefileExtent = null;
+      let shapefileGeometries = [];
       let exportController = null;
       let downloadUrl = null;
       let exportedTilesLayer = null;
@@ -149,6 +150,7 @@
         let pendingLayer = null;
         try {
           const extent = shapefileExtent.clone();
+          const exportGeometries = shapefileGeometries;
           const view = viewElement.view;
           const scale = Number(document.getElementById("tile-scale").value);
           const dpi = 300;
@@ -194,16 +196,27 @@
               throw new Error("Server returned an error instead of a PNG image.");
             }
             const bitmap = await createImageBitmap(blob);
+            const tileCanvas = document.createElement("canvas");
+            tileCanvas.width = tile.width;
+            tileCanvas.height = tile.height;
             try {
               if (bitmap.width !== tile.width || bitmap.height !== tile.height) {
                 throw new Error("Server changed tile dimensions; cannot stitch tiles accurately.");
               }
-              context.drawImage(bitmap, tile.column * tileSize, tile.row * tileSize);
+              const tileContext = tileCanvas.getContext("2d");
+              if (!tileContext) throw new Error("Unable to create tile image.");
+              tileContext.drawImage(bitmap, 0, 0);
+              drawShapefile(tileContext, exportGeometries, result.extent, tile.width, tile.height, dpi);
+              context.drawImage(tileCanvas, tile.column * tileSize, tile.row * tileSize);
             } finally {
               bitmap.close();
             }
             const name = `tile_r${String(tile.row + 1).padStart(4, "0")}_c${String(tile.column + 1).padStart(4, "0")}`;
-            files.push({ name: name + ".png", data: bytes });
+            const exportBlob = await new Promise((resolve, reject) => {
+              tileCanvas.toBlob((image) => image ? resolve(image) : reject(new Error("Unable to encode tile PNG.")), "image/png");
+            });
+            tileCanvas.width = tileCanvas.height = 0;
+            files.push({ name: name + ".png", data: new Uint8Array(await exportBlob.arrayBuffer()) });
             files.push({ name: name + ".pgw", data: worldFile(result.extent, result.width, result.height) });
             manifest.tiles.push({ file: name + ".png", row: tile.row + 1, column: tile.column + 1,
               extent: result.extent, width: result.width, height: result.height });
@@ -229,7 +242,7 @@
           manifest.combined = { file: "cadastral_combined.png", extent: plan.coverageExtent,
             width: mosaicWidth, height: mosaicHeight };
           files.push({ name: "manifest.json", data: JSON.stringify(manifest, null, 2) });
-          files.push({ name: "README.txt", data: "Cadastral PNG tiles and cadastral_combined.png (no basemap or shapefile overlay).\nRows run north to south; columns west to east. PNGs are transparent.\nEach PGW positions its PNG; spatial reference is in manifest.json.\nCoverage can extend beyond the requested extent by less than one output pixel.\nSet print resolution to 300 DPI for the selected nominal map scale; do not rely on PNG DPI metadata.\nBlank tiles may indicate no data or service scale restrictions.\n" });
+          files.push({ name: "README.txt", data: "Cadastral PNG tiles and cadastral_combined.png include the uploaded shapefile in red (no basemap).\nRows run north to south; columns west to east. PNGs are transparent.\nEach PGW positions its PNG; spatial reference is in manifest.json.\nCoverage can extend beyond the requested extent by less than one output pixel.\nSet print resolution to 300 DPI for the selected nominal map scale; do not rely on PNG DPI metadata.\nBlank tiles may indicate no data or service scale restrictions.\n" });
           pendingLayer = new MediaLayer({
             title: "Exported cadastral tiles",
             source: imageElements,
@@ -410,9 +423,18 @@
             return Graphic.fromJSON(feature);
           });
           sourceGraphics = sourceGraphics.concat(graphics);
+          const geometryType = graphics.find((graphic) => graphic.geometry)?.geometry.type;
+          const symbol = geometryType === "point" || geometryType === "multipoint"
+            ? { type: "simple-marker", color: "red", size: 7,
+                outline: { color: "red", width: 1 } }
+            : geometryType === "polyline"
+              ? { type: "simple-line", color: "red", width: 2 }
+              : { type: "simple-fill", style: "none",
+                  outline: { color: "red", width: 2 } };
           const featureLayer = new FeatureLayer({
             objectIdField: "FID",
             source: graphics,
+            renderer: { type: "simple", symbol },
             fields: layer.layerDefinition.fields.map((field) => {
               return Field.fromJSON(field);
             }),
@@ -469,6 +491,8 @@
         await extentLayer.load();
         viewElement.map.addMany([...layers, extentLayer]);
         shapefileExtent = combinedExtent;
+        shapefileGeometries = sourceGraphics.filter((graphic) => graphic.geometry)
+          .map((graphic) => graphic.geometry.toJSON());
         if (!exportController) exportButton.disabled = false;
         extentValues.textContent = JSON.stringify(shapefileExtent.toJSON(), null, 2);
         extentDetails.hidden = false;

@@ -1,4 +1,37 @@
 // Pure helpers kept independent of ArcGIS for geometry and archive verification.
+export function drawShapefile(context, geometries, extent, width, height, dpi = 300) {
+  const pixel = ([x, y]) => [
+    (x - extent.xmin) * width / (extent.xmax - extent.xmin),
+    (extent.ymax - y) * height / (extent.ymax - extent.ymin),
+  ];
+  context.save();
+  context.strokeStyle = "red";
+  context.fillStyle = "red";
+  context.lineWidth = 2 * dpi / 96;
+  context.lineJoin = "round";
+  for (const geometry of geometries) {
+    if (geometry.rings || geometry.paths) {
+      context.beginPath();
+      for (const path of geometry.rings || geometry.paths) {
+        if (!path.length) continue;
+        context.moveTo(...pixel(path[0]));
+        for (const point of path.slice(1)) context.lineTo(...pixel(point));
+        if (geometry.rings) context.closePath();
+      }
+      // Polygon outlines only, so underlying cadastral details remain visible.
+      context.stroke();
+    } else {
+      const points = geometry.points || (Number.isFinite(geometry.x) ? [[geometry.x, geometry.y]] : []);
+      for (const point of points) {
+        context.beginPath();
+        context.arc(...pixel(point), 3.5 * dpi / 96, 0, Math.PI * 2);
+        context.fill();
+      }
+    }
+  }
+  context.restore();
+}
+
 export function planTiles(extent, resolution, size = 1024) {
   if (!(Number.isFinite(resolution) && resolution > 0 && Number.isInteger(size) && size > 0)) {
     throw new Error("Invalid export resolution or tile size.");
