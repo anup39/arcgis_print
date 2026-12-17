@@ -72,6 +72,7 @@ export function worldFile(extent, width, height) {
 
 // ZIP "store" method: PNG data is already compressed; no external library needed.
 export function makeZip(files) {
+  console.log(files, 'files');
   const encoder = new TextEncoder();
   const chunks = [], directory = [];
   let offset = 0, directorySize = 0;
