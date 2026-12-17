@@ -4,7 +4,7 @@
 <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no" />
-    <title>Create a FeatureLayer from a shapefile | Sample | ArcGIS Maps SDK for JavaScript</title>
+    <title>Crown Lands cadastral export</title>
     <style>
         html,
         body,
@@ -47,7 +47,7 @@
                         <div slot="message" id="cadastral-error"></div>
                     </calcite-notice>
                     <calcite-button
-                        href="/javascript/latest/assets/sample-code/layers-featurelayer-shapefile/drp_county_boundary.zip"
+                        href="https://developers.arcgis.com/javascript/latest/assets/sample-code/layers-featurelayer-shapefile/drp_county_boundary.zip"
                         download target="_blank" rel="noopener" appearance="outline" icon-start="download" width="full">
                         Download sample shapefile
                     </calcite-button>
@@ -56,8 +56,7 @@
                     <calcite-notice id="upload-status" open icon="information" kind="info" aria-live="polite">
                         <div slot="title" id="status-title">Ready to upload</div>
                         <div slot="message" id="status-message">
-                            Download the sample or choose your own .zip file. Files are sent to ArcGIS Online to
-                            generate features.
+                            Choose a zipped shapefile containing its .prj file. Shapefiles are processed locally in your browser.
                         </div>
                     </calcite-notice>
                     <div id="extent-details" hidden>
@@ -85,8 +84,9 @@
     </arcgis-map>
 
     <script type="module">
+        import { toFeatureCollection } from "./shapefile-local.mjs";
         import { planTiles, makeZip, worldFile, drawShapefile } from "./tile-export.mjs";
-        const [request, FeatureLayer, Field, Graphic, Polygon, MapImageLayer, identityManager, ServerInfo, urlUtils, MediaLayer, ImageElement, ExtentAndRotationGeoreference, Extent] = await $arcgis.import([
+        const [request, FeatureLayer, Field, Graphic, Polygon, MapImageLayer, identityManager, ServerInfo, webMercatorUtils, MediaLayer, ImageElement, ExtentAndRotationGeoreference, Extent] = await $arcgis.import([
             "@arcgis/core/request.js",
             "@arcgis/core/layers/FeatureLayer.js",
             "@arcgis/core/layers/support/Field.js",
@@ -95,17 +95,12 @@
             "@arcgis/core/layers/MapImageLayer.js",
             "@arcgis/core/identity/IdentityManager.js",
             "@arcgis/core/identity/ServerInfo.js",
-            "@arcgis/core/core/urlUtils.js",
+            "@arcgis/core/geometry/support/webMercatorUtils.js",
             "@arcgis/core/layers/MediaLayer.js",
             "@arcgis/core/layers/support/ImageElement.js",
             "@arcgis/core/layers/support/ExtentAndRotationGeoreference.js",
             "@arcgis/core/geometry/Extent.js",
         ]);
-        //   urlUtils.addProxyRule({
-        //     urlPrefix: "https://spatial.industry.nsw.gov.au/arcgis",
-        //     proxyUrl: "/arcgis-proxy",
-        //   });
-        const portalUrl = "https://www.arcgis.com";
         const viewElement = document.querySelector("arcgis-map");
         const chooseButton = document.getElementById("choose-file");
         const fileInput = document.getElementById("file-input");
@@ -302,7 +297,7 @@
         cadastralLayer.load().catch((error) => {
             const cadastralStatus = document.getElementById("cadastral-status");
             document.getElementById("cadastral-error").textContent =
-                "This service requires ArcGIS authentication. Use the sign-in button to connect or retry. " +
+                "Sign in to retry. If your browser reports CORS, the NSW server must allow this site origin: " + location.origin + ". " +
                 `Request error: ${error.message}`;
             cadastralStatus.hidden = false;
             cadastralStatus.open = true;
@@ -335,7 +330,7 @@
                 cadastralStatus.open = false;
             } catch (error) {
                 document.getElementById("cadastral-error").textContent =
-                    `Unable to sign in or load the cadastral layer: ${error.message}`;
+                    `Unable to sign in or load the cadastral layer: ${error.message}. If the browser reports CORS, ask the service administrator to allow ${location.origin} on the map, token and image endpoints.`;
                 cadastralStatus.hidden = false;
                 cadastralStatus.open = true;
             } finally {
@@ -383,37 +378,9 @@
         }
 
         async function generateFeatureCollection(file) {
-            // define the input params for generate see the rest doc for details
-            // https://developers.arcgis.com/rest/users-groups-and-items/generate.htm
-            const params = {
-                name: file.name.replace(/\.zip$/i, ""),
-                targetSR: viewElement.spatialReference,
-                maxRecordCount: 1000,
-                enforceInputFileSizeLimit: true,
-                enforceOutputJsonSizeLimit: true,
-            };
-
-            // generalize features to 10 meters for better performance
-            params.generalize = true;
-            params.maxAllowableOffset = 10;
-            params.reducePrecision = true;
-            params.numberOfDigitsAfterDecimal = 0;
-
-            const myContent = {
-                filetype: "shapefile",
-                publishParameters: JSON.stringify(params),
-                f: "json",
-            };
-
-            // use the REST generate operation to generate a feature collection from the zipped shapefile
-            const body = new FormData();
-            body.append("file", file);
-            const response = await request(portalUrl + "/sharing/rest/content/features/generate", {
-                query: myContent,
-                body,
-                responseType: "json",
-            });
-            await addShapefileToMap(response.data.featureCollection);
+            const { default: shp } = await import("https://cdn.jsdelivr.net/npm/shpjs@6.2.0/dist/shp.esm.js");
+            const geojson = await shp(await file.arrayBuffer());
+            await addShapefileToMap(toFeatureCollection(geojson));
         }
 
         async function addShapefileToMap(featureCollection) {
@@ -425,7 +392,11 @@
 
             const layers = featureCollection.layers.map((layer) => {
                 const graphics = layer.featureSet.features.map((feature) => {
-                    return Graphic.fromJSON(feature);
+                    const graphic = Graphic.fromJSON(feature);
+                    if (graphic.geometry) {
+                        graphic.geometry = webMercatorUtils.geographicToWebMercator(graphic.geometry);
+                    }
+                    return graphic;
                 });
                 sourceGraphics = sourceGraphics.concat(graphics);
                 const geometryType = graphics.find((graphic) => graphic.geometry)?.geometry.type;
@@ -442,6 +413,7 @@
                         };
                 const featureLayer = new FeatureLayer({
                     objectIdField: "FID",
+                    title: layer.layerDefinition.name || "Uploaded shapefile",
                     source: graphics,
                     renderer: { type: "simple", symbol },
                     fields: layer.layerDefinition.fields.map((field) => {
