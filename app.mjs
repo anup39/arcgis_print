@@ -1,6 +1,6 @@
 import { CONFIG, resolveMapService } from "./config.mjs";
 import { toFeatureCollection } from "./shapefile-local.mjs";
-import { splitExtent } from "./regions.mjs";
+import { splitExtent, pageSize } from "./regions.mjs";
 import { exportMaps } from "./export-engine.mjs";
 
 const $ = (id) => document.getElementById(id);
@@ -30,7 +30,6 @@ function syncControls() {
   $("export-settings").disabled = state.busy || !state.approved;
   $("export").disabled = state.busy || !state.approved || !state.sources.length;
   $("retry-signin").disabled = state.busy;
-  $("fit").disabled = state.busy || !state.extent;
 }
 function invalidateDownloads() {
   for (const url of state.urls) URL.revokeObjectURL(url);
@@ -54,6 +53,22 @@ async function initialize() {
   const mapElement = document.querySelector("arcgis-map");
   await mapElement.viewOnReady();
   const view = mapElement.view, map = mapElement.map;
+  const defaults = CONFIG.exportDefaults;
+  $("map-title").value = defaults.title;
+  $("paper").value = defaults.paper;
+  $("orientation").value = defaults.orientation;
+  $("dpi").value = String(defaults.dpi);
+  $("detail-scale").value = String(defaults.detailScale);
+  function updateResolutionChoices() {
+    for (const option of $("dpi").options) {
+      const size = pageSize($("paper").value, $("orientation").value, Number(option.value));
+      option.disabled = size.width * size.height > CONFIG.maxPagePixels;
+    }
+    if ($("dpi").selectedOptions[0].disabled) $("dpi").value = "300";
+  }
+  updateResolutionChoices();
+  $("paper").addEventListener("change", updateResolutionChoices);
+  $("orientation").addEventListener("change", updateResolutionChoices);
   const regionLayer = new GraphicsLayer({ title: "Approved export regions" });
   map.add(regionLayer);
   identityManager.registerServers(CONFIG.tokenServers.map((server) => new ServerInfo(server)));
@@ -144,12 +159,10 @@ async function initialize() {
   });
   for (const id of ["stroke", "line-width", "point-size", "fill", "fill-opacity"]) $(id).addEventListener("input", applyStyle);
   for (const id of ["region-count", "split-direction"]) $(id).addEventListener("change", updateRegions);
-  $("fit").addEventListener("click", () => goTo(state.extent));
-  $("compact").addEventListener("click", () => {
-    const compact = document.querySelector(".workspace").classList.toggle("compact");
-    $("compact").setAttribute("aria-pressed", String(compact)); $("compact").textContent = compact ? "Expand map" : "Compact map";
+  $("use-scale").addEventListener("click", () => {
+    $("detail-scale").value = Math.max(100, Math.min(5_000_000, Math.round(view.scale)));
+    invalidateDownloads();
   });
-  if (new URLSearchParams(location.search).get("compact") === "1") $("compact").click();
 
   async function loadSources() {
     state.busy = true; syncControls(); invalidateDownloads();
@@ -190,10 +203,15 @@ async function initialize() {
   $("cancel").addEventListener("click", () => state.controller?.abort());
   $("export").addEventListener("click", async () => {
     if (!state.approved || !state.sources.length) return;
+    for (const field of document.querySelectorAll("#export-settings input")) {
+      if (!field.reportValidity()) return;
+    }
     const controller = new AbortController(); state.controller = controller; state.busy = true;
     syncControls(); invalidateDownloads(); $("cancel").hidden = false; $("progress").hidden = false;
     try {
-      const options = { ...CONFIG.exportDefaults, format: $("format").value,
+      const options = { title: $("map-title").value.trim(), paper: $("paper").value,
+        orientation: $("orientation").value, dpi: Number($("dpi").value),
+        detailScale: Number($("detail-scale").value), format: $("format").value,
         includePDF: $("include-pdf").checked, style: style() };
       if (!(options.detailScale >= 100 && options.detailScale <= 5_000_000)) throw new Error("Choose a detail scale between 100 and 5,000,000.");
       const resolution = view.resolution * (options.detailScale / view.scale) * 96 / options.dpi;
