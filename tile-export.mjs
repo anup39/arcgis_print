@@ -1,13 +1,13 @@
 // Pure helpers kept independent of ArcGIS for geometry and archive verification.
-export function drawShapefile(context, geometries, extent, width, height, dpi = 300) {
+export function drawShapefile(context, geometries, extent, width, height, dpi = 300, style = {}) {
   const pixel = ([x, y]) => [
     (x - extent.xmin) * width / (extent.xmax - extent.xmin),
     (extent.ymax - y) * height / (extent.ymax - extent.ymin),
   ];
   context.save();
-  context.strokeStyle = "red";
-  context.fillStyle = "red";
-  context.lineWidth = 2 * dpi / 96;
+  context.strokeStyle = style.stroke || "red";
+  context.fillStyle = style.stroke || "red";
+  context.lineWidth = (style.width || 2) * dpi / 96;
   context.lineJoin = "round";
   for (const geometry of geometries) {
     if (geometry.rings || geometry.paths) {
@@ -18,14 +18,21 @@ export function drawShapefile(context, geometries, extent, width, height, dpi = 
         for (const point of path.slice(1)) context.lineTo(...pixel(point));
         if (geometry.rings) context.closePath();
       }
-      // Polygon outlines only, so underlying cadastral details remain visible.
+      if (geometry.rings && style.fillOpacity > 0) {
+        context.save();
+        context.fillStyle = style.fill || style.stroke || "red";
+        context.globalAlpha = style.fillOpacity;
+        context.fill("evenodd");
+        context.restore();
+      }
       context.stroke();
     } else {
       const points = geometry.points || (Number.isFinite(geometry.x) ? [[geometry.x, geometry.y]] : []);
       for (const point of points) {
         context.beginPath();
-        context.arc(...pixel(point), 3.5 * dpi / 96, 0, Math.PI * 2);
+        context.arc(...pixel(point), (style.pointSize || 7) / 2 * dpi / 96, 0, Math.PI * 2);
         context.fill();
+        context.stroke();
       }
     }
   }
@@ -71,8 +78,11 @@ export function worldFile(extent, width, height) {
 }
 
 // ZIP "store" method: PNG data is already compressed; no external library needed.
+const crcTable = Uint32Array.from({ length: 256 }, (_, value) => {
+  for (let i = 0; i < 8; i++) value = (value >>> 1) ^ ((value & 1) ? 0xedb88320 : 0);
+  return value >>> 0;
+});
 export function makeZip(files) {
-  console.log(files, 'files');
   const encoder = new TextEncoder();
   const chunks = [], directory = [];
   let offset = 0, directorySize = 0;
@@ -80,10 +90,7 @@ export function makeZip(files) {
     const name = encoder.encode(file.name);
     const data = typeof file.data === "string" ? encoder.encode(file.data) : file.data;
     let crc = 0xffffffff;
-    for (const byte of data) {
-      crc ^= byte;
-      for (let i = 0; i < 8; i++) crc = (crc >>> 1) ^ ((crc & 1) ? 0xedb88320 : 0);
-    }
+    for (const byte of data) crc = (crc >>> 8) ^ crcTable[(crc ^ byte) & 255];
     crc = (crc ^ 0xffffffff) >>> 0;
     const header = new Uint8Array(30 + name.length);
     const h = new DataView(header.buffer);
