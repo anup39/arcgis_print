@@ -7,9 +7,10 @@ A static frontend for the ArcGIS Online Experience Builder Embed widget.
 1. Opening the app requests ArcGIS sign-in for the cadastral service. An existing valid
    credential is reused. The outline and label layers load automatically.
 2. Upload a zipped shapefile (.shp, .shx, .dbf and .prj). Parsing stays in the browser.
-3. Adjust its line colour/width, point size and polygon fill/opacity.
+3. Expand Shapefile style below upload to adjust line colour/width, point size and polygon fill/opacity.
 4. Choose 1–3 total regions, review the numbered frames, then click **Confirm regions**.
-5. Choose JPG or TIFF, optionally include a single PDF, then **Export map sheets**.
+5. Set map title, JPG/TIFF, paper size, orientation, DPI and cadastral detail scale.
+   Optionally include a single PDF, then **Export map sheets**.
 
 Each region gets an image; the optional PDF has one page per region. Individual download
 links and a ZIP are provided. Changing regions resets confirmation, without removing the
@@ -28,14 +29,15 @@ MapServer leaf URLs automatically select only their sublayer. Root URLs can inst
 OUTLINE_SUBLAYER_IDS / LABEL_SUBLAYER_IDS. The map and image export use the same selection;
 outline draws first, labels second, and the uploaded shapefile above them.
 
-CONFIG.exportDefaults holds the settings removed from the user interface:
+CONFIG.exportDefaults initializes the export controls, which users can change:
 
 ```js
 { title: "Crown public road", paper: "a3", orientation: "landscape", dpi: 300, detailScale: 5000 }
 ```
 
 Print images include map title, region number, shapefile legend and attribution. They use
-white paper; the preview basemap and coloured region frames are excluded. TIFFs are
+white paper; the preview basemap and coloured region frames are excluded. A3 at 400 DPI is disabled to stay within the browser image budget; A4 supports 400 DPI.
+TIFFs are
 lossless RGB print images, not GeoTIFFs. JPEG and TIFF include DPI metadata. PDF content
 is raster imagery. The detailScale setting controls cadastral tile requests independently
 of the printed map scale. The printed map fits the full approved region on the sheet.
@@ -51,8 +53,9 @@ source DPI and request count are recorded in manifest.json.
 ## Embedding
 
 Host the static files over HTTPS, then put the app URL in the Experience Builder Embed
-widget. Use ?compact=1 for a smaller map by default, or the Compact map button. The layout
-uses a compact widget panel beside the map, stacking on narrow screens. The iframe must
+widget. The map starts over Sydney and stays in the upper pane. The upload, region review
+and export controls scroll independently below it. There are no Fit area or Compact map
+buttons; uploading automatically fits the shapefile, and each region has a View button. The iframe must
 permit JavaScript, file selection, downloads and sign-in dialogs. If using sandboxed iframe
 HTML, appropriate allowances include allow-scripts, allow-same-origin, allow-forms,
 allow-downloads and allow-popups. Test in the published experience as enterprise policies

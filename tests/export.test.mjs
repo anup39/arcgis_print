@@ -17,14 +17,18 @@ test("widget uses only outline 23 and labels 1 from the shared MapServer", () =>
   assert.throws(() => resolveMapService({ url: "https://example.test/MapServer/1?token=secret" }));
 });
 
-test("simplified widget retains all controls used by the application", () => {
+test("map-first widget retains export controls and starts over Sydney", () => {
   const html = readFileSync(new URL("../index.html", import.meta.url), "utf8");
   const app = readFileSync(new URL("../app.mjs", import.meta.url), "utf8");
   const ids = new Set([...html.matchAll(/id="([^"]+)"/g)].map((match) => match[1]));
   for (const match of app.matchAll(/\$\("([^"]+)"\)/g)) assert.ok(ids.has(match[1]), `Missing control: ${match[1]}`);
   assert.ok(!html.includes("Add map layers"));
-  assert.ok(!ids.has("paper"));
+  for (const id of ["map-title", "paper", "orientation", "dpi", "detail-scale", "use-scale"]) assert.ok(ids.has(id));
   assert.ok(!ids.has("outline-url"));
+  assert.ok(!ids.has("fit"));
+  assert.ok(!ids.has("compact"));
+  assert.ok(html.indexOf('class="preview"') < html.indexOf('class="controls"'));
+  assert.ok(html.includes('center="151.2093,-33.8688"'));
 });
 test("1–3 regions cover bounds without gaps or overlap, in both directions", () => {
   for (const direction of ["vertical", "horizontal", "auto"]) for (const count of [1, 2, 3]) {

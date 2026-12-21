@@ -8,19 +8,20 @@
 </head>
 <body>
   <main class="workspace">
+    <aside class="preview" aria-label="Map preview">
+      <div class="map-container"><arcgis-map basemap="gray-vector" center="151.2093,-33.8688" zoom="11"><arcgis-zoom slot="top-left"></arcgis-zoom><arcgis-popup slot="popup" default-popup-template-enabled></arcgis-popup></arcgis-map><div id="map-empty" class="map-empty">Upload a shapefile to show your area.</div></div>
+      <div class="preview-footer"><span class="key"><i></i> Shapefile</span><span>Cadastral outline &amp; labels</span></div>
+    </aside>
     <section class="controls" aria-label="Map export controls">
-      <header class="widget-header"><h1>Map export</h1></header>
       <div class="widget-body">
         <div id="app-status" class="status" role="status" aria-live="polite">Connecting to cadastral layers…</div>
         <button id="retry-signin" hidden>Sign in / retry</button>
         <section class="step">
-          <h2>Upload shapefile</h2>
+          <h2>1. Upload shapefile</h2>
           <button id="upload" class="primary upload-button" disabled>Upload ZIP</button>
           <input id="file" type="file" accept=".zip,application/zip" hidden />
           <p id="file-summary" class="hint">Choose a zipped shapefile.</p>
-        </section>
-        <section class="step">
-          <h2>Shapefile style</h2>
+          <details class="style-details"><summary>Shapefile style</summary>
           <fieldset id="style-controls" disabled>
             <div class="fields three">
               <label>Line colour<input id="stroke" type="color" value="#e32636" /></label>
@@ -29,9 +30,10 @@
             </div>
             <div class="fields"><label>Fill colour<input id="fill" type="color" value="#e32636" /></label><label>Fill opacity <output id="opacity-value">0%</output><input id="fill-opacity" type="range" min="0" max="75" value="0" /></label></div>
           </fieldset>
+          </details>
         </section>
         <section class="step">
-          <h2>Review regions</h2>
+          <h2>2. Review regions</h2>
           <fieldset id="region-controls" disabled>
             <div class="fields"><label>Regions<select id="region-count"><option value="1">1 region</option><option value="2">2 regions</option><option value="3">3 regions</option></select></label><label>Divide<select id="split-direction"><option value="auto">Auto</option><option value="vertical">Side by side</option><option value="horizontal">Top to bottom</option></select></label></div>
             <div id="region-list" class="region-list"></div>
@@ -41,9 +43,20 @@
           </fieldset>
         </section>
         <section class="step">
-          <h2>Export map sheets</h2>
+          <h2>3. Export map sheets</h2>
           <fieldset id="export-settings" disabled>
-            <label>Image format<select id="format"><option value="jpg">JPG</option><option value="tif">TIFF</option></select></label>
+            <label>Map title<input id="map-title" type="text" maxlength="100" value="Crown public road" /></label>
+            <div class="fields">
+              <label>Image format<select id="format"><option value="jpg">JPG</option><option value="tif">TIFF</option></select></label>
+              <label>Paper size<select id="paper"><option value="a3">A3</option><option value="a4">A4</option></select></label>
+            </div>
+            <div class="fields">
+              <label>Orientation<select id="orientation"><option value="landscape">Landscape</option><option value="portrait">Portrait</option></select></label>
+              <label>Resolution<select id="dpi"><option value="150">150 DPI</option><option value="300" selected>300 DPI</option><option value="400">400 DPI</option></select></label>
+            </div>
+            <label>Detail scale (1 : denominator)<input id="detail-scale" type="number" value="5000" min="100" max="5000000" step="any" required /></label>
+            <button id="use-scale" type="button">Use current map scale</button>
+            <p class="hint">Detail scale controls cadastral tile requests. Large areas are adjusted automatically when needed; printed scale depends on the region and paper size.</p>
             <label class="check"><input id="include-pdf" type="checkbox" checked /> Include a single PDF</label>
             <button id="export" class="primary" disabled>Export map sheets</button>
           </fieldset>
@@ -54,11 +67,7 @@
         </section>
       </div>
     </section>
-    <aside class="preview" aria-label="Map preview">
-      <div class="preview-toolbar"><h2>Map</h2><div class="toolbar-actions"><button id="fit" disabled>Fit area</button><button id="compact" aria-pressed="false">Compact map</button></div></div>
-      <div class="map-container"><arcgis-map basemap="gray-vector" center="146,-33" zoom="5"><arcgis-zoom slot="top-left"></arcgis-zoom><arcgis-popup slot="popup" default-popup-template-enabled></arcgis-popup></arcgis-map><div id="map-empty" class="map-empty">Upload a shapefile to show your area.</div></div>
-      <div class="preview-footer"><span class="key"><i></i> Shapefile</span><span>Cadastral outline &amp; labels</span></div>
-    </aside>
+
   </main>
   <script type="module" src="./app.mjs"></script>
 </body>
