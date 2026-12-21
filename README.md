@@ -4,8 +4,9 @@ A static frontend for the ArcGIS Online Experience Builder Embed widget.
 
 ## User flow
 
-1. Opening the app requests ArcGIS sign-in for the cadastral service. An existing valid
-   credential is reused. The outline and label layers load automatically.
+1. Opening the app loads the configured ArcGIS Online service proxy automatically.
+   Its item manages stored upstream credentials; the app no longer forces a separate
+   username/password prompt against the original NSW server.
 2. Upload a zipped shapefile (.shp, .shx, .dbf and .prj). Parsing stays in the browser.
 3. Expand Shapefile style below upload to adjust line colour/width, point size and polygon fill/opacity.
 4. Choose 1–3 total regions, review the numbered frames, then click **Confirm regions**.
@@ -21,10 +22,17 @@ or fails. No separate Add map workflow is needed.
 
 Edit **config.mjs** to change services:
 
-- OUTLINE_LAYER_URL: CrownView_Cadastral/MapServer/23
-- LABEL_LAYER_URL: CrownView_Cadastral/MapServer/1
+- CADASTRAL_SERVICE_URL: the ArcGIS Online utility.arcgis.com service proxy root
+- OUTLINE_LAYER_URL: the proxy root plus /23
+- LABEL_LAYER_URL: the proxy root plus /1
 
-Both are HTTPS URLs under https://spatial.industry.nsw.gov.au/arcgis/rest/services/CrownLands/.
+The configured root is:
+https://utility.arcgis.com/usrsvcs/servers/5fcadd321fc8444688b697a526a07384/rest/services/CrownLands/CrownView_Cadastral/MapServer
+
+Do not include ?f=pjson or a token in the configured root. Metadata, selected sublayers,
+export metadata and raw image requests all use this proxy. If JSON export metadata returns
+an original NSW image URL, the image is streamed through the proxy's /export endpoint
+with f=image instead of fetching that original URL directly.
 MapServer leaf URLs automatically select only their sublayer. Root URLs can instead use
 OUTLINE_SUBLAYER_IDS / LABEL_SUBLAYER_IDS. The map and image export use the same selection;
 outline draws first, labels second, and the uploaded shapefile above them.
@@ -87,9 +95,14 @@ may restrict these operations.
 
 The embedded app does not automatically share the parent Experience Builder session.
 No credentials are hardcoded, persisted by this app, or sent through cross-frame messages.
-The map/token/export endpoints must allow the child app's hosted origin through CORS.
-For GitHub Pages that is https://YOUR-ACCOUNT.github.io, not the repository path or the
-parent experience.arcgis.com origin. A frontend cannot override a server's CORS policy.
+The proxy's responses must allow the child app's hosted origin through CORS. The supplied
+proxy returned Access-Control-Allow-Origin for https://anup39.github.io during a metadata
+check, but its response contained 403 / GWM_0003 permission denied. That is an access issue,
+not evidence of a CORS rejection. Check item sharing, allowed referrers and whether the
+stored account can read the service. A private item may require ArcGIS Online OAuth user
+sign-in; stored upstream credentials do not automatically grant access to every visitor.
+Do not broaden sharing solely to suppress a sign-in error. No OAuth client ID has been
+configured in this app yet. The original NSW token endpoint is no longer registered.
 
 ## Hosting and checks
 

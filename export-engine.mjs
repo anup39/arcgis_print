@@ -1,7 +1,7 @@
 import { detailTiles, iterateTiles, pageSize } from "./regions.mjs";
 import { drawShapefile, makeZip } from "./tile-export.mjs";
 import { encodeImage } from "./image-formats.mjs";
-import { CONFIG } from "./config.mjs";
+import { CONFIG, exportImageRequest } from "./config.mjs";
 import { printSymbolFactor, selectedDefinitions, dynamicPrintLayers, imagePlacement, automaticServiceScale, mapImageDimensions, pdfImagePlacement } from "./print-rendering.mjs";
 
 export function combineSources(sources) {
@@ -115,9 +115,8 @@ async function renderSheet({ request, Extent, extent, plan, page, sources, sourc
         if (image.error) throw new Error(image.error.message || "Map export failed.");
         if (!image.href || !image.extent || !(image.width > 0 && image.height > 0)) throw new Error("The service returned no image bounds; export stopped to prevent misalignment.");
         const position = imagePlacement(image.extent, extent, frame);
-        const imageUrl = new URL(image.href, layer.url + "/");
-        if (imageUrl.protocol !== "https:") throw new Error("The service returned an insecure image URL.");
-        const blob = (await request(imageUrl.href, { responseType: "blob", signal })).data;
+        const imageRequest = exportImageRequest(layer.url, image.href, query);
+        const blob = (await request(imageRequest.url, { query: imageRequest.query, responseType: "blob", signal })).data;
         let bitmap;
         try { bitmap = await createImageBitmap(blob); }
         catch { throw new Error(`${layer.title} returned no usable image. Check sign-in, CORS and the service export response.`); }
