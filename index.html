@@ -45,7 +45,6 @@
         <section class="step">
           <h2>3. Export map sheets</h2>
           <fieldset id="export-settings" disabled>
-            <label>Map title<input id="map-title" type="text" maxlength="100" value="Crown public road" /></label>
             <div class="fields">
               <label>Image format<select id="format"><option value="jpg">JPG</option><option value="tif">TIFF</option></select></label>
               <label>Paper size<select id="paper"><option value="a3">A3</option><option value="a4">A4</option></select></label>
@@ -54,9 +53,7 @@
               <label>Orientation<select id="orientation"><option value="landscape">Landscape</option><option value="portrait">Portrait</option></select></label>
               <label>Resolution<select id="dpi"><option value="150">150 DPI</option><option value="300" selected>300 DPI</option><option value="400">400 DPI</option></select></label>
             </div>
-            <label>Detail scale (1 : denominator)<input id="detail-scale" type="number" value="5000" min="100" max="5000000" step="any" required /></label>
-            <button id="use-scale" type="button">Use current map scale</button>
-            <p class="hint">Detail scale controls cadastral tile requests. Large areas are adjusted automatically when needed; printed scale depends on the region and paper size.</p>
+            <p class="hint">Images contain only the map, cropped to each region. The PDF combines them in region order, with one centred map per page.</p>
             <label class="check"><input id="include-pdf" type="checkbox" checked /> Include a single PDF</label>
             <button id="export" class="primary" disabled>Export map sheets</button>
           </fieldset>
