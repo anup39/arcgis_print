@@ -1,50 +1,76 @@
-# Crown Lands cadastral export
+# Map export widget
 
-Static frontend: upload zipped shapefiles, calculate their bounds, display cadastral data,
-export detailed PNG tiles, stitch a combined image, and include the red shapefile overlay.
-Tile images, world files and the manifest download in one ZIP.
+A static frontend for the ArcGIS Online Experience Builder Embed widget.
 
-## Run locally
+## User flow
 
-Serve this folder with any static HTTP server (including VS Code Live Server), or run
-`python server.py` and open <http://localhost:8000>. Python is only an optional preview;
-the app has no Python dependency when hosted. Opening index.html via file:// is unsupported.
+1. Opening the app requests ArcGIS sign-in for the cadastral service. An existing valid
+   credential is reused. The outline and label layers load automatically.
+2. Upload a zipped shapefile (.shp, .shx, .dbf and .prj). Parsing stays in the browser.
+3. Adjust its line colour/width, point size and polygon fill/opacity.
+4. Choose 1–3 total regions, review the numbered frames, then click **Confirm regions**.
+5. Choose JPG or TIFF, optionally include a single PDF, then **Export map sheets**.
 
-## GitHub Pages
+Each region gets an image; the optional PDF has one page per region. Individual download
+links and a ZIP are provided. Changing regions resets confirmation, without removing the
+cadastral layers. A **Sign in / retry** button appears if initial connection is cancelled
+or fails. No separate Add map workflow is needed.
 
-Push the project to a GitHub repository. Under Settings → Pages, select **GitHub Actions**
-as the source. The included workflow publishes only index.html, tile-export.mjs and
-shapefile-local.mjs; it excludes the project PDF and other working files from the site.
-Relative module paths work under a repository URL such as /print_export/.
+## Configured services
 
-## Browser processing
+Edit **config.mjs** to change services:
 
-Shapefiles are parsed in the browser using shpjs 6.2.0, with no upload to ArcGIS Online.
-Include the .shp, .shx, .dbf and .prj files in the ZIP. shpjs converts coordinates to WGS84;
-the map then projects them into Web Mercator for display and exports. A missing .prj
-is only valid for data already in WGS84 longitude/latitude. Unsupported projections
-or missing projection information can prevent correct positioning.
-Multiple shapefiles and multipart geometries are supported. Null geometries are skipped.
-Attributes retain their original names as field aliases. Credentials are entered in the
-ArcGIS sign-in dialog and are not hardcoded or saved by this app.
+- OUTLINE_LAYER_URL: CrownView_Cadastral/MapServer/23
+- LABEL_LAYER_URL: CrownView_Cadastral/MapServer/1
 
-## Cadastral access and CORS
+Both are HTTPS URLs under https://spatial.industry.nsw.gov.au/arcgis/rest/services/CrownLands/.
+MapServer leaf URLs automatically select only their sublayer. Root URLs can instead use
+OUTLINE_SUBLAYER_IDS / LABEL_SUBLAYER_IDS. The map and image export use the same selection;
+outline draws first, labels second, and the uploaded shapefile above them.
 
-The app requests map metadata, tokens, exports and PNGs directly from the NSW service.
-The service must permit this site's origin using CORS, including its token endpoint and
-exported-image endpoint. For Pages, supply https://YOUR-ACCOUNT.github.io to the service
-administrator (an origin has no repository path). A working sign-in does not alone
-prove that the export-image endpoint permits CORS.
+CONFIG.exportDefaults holds the settings removed from the user interface:
 
-Frontend JavaScript cannot override a server's CORS policy. If the service blocks your
-origin, cadastral loading/export cannot work in a frontend-only deployment until the
-administrator changes that policy. No public proxy or browser security workaround is used.
-Internet access is required for the ArcGIS SDK, shpjs CDN, basemap and cadastral service.
+```js
+{ title: "Crown public road", paper: "a3", orientation: "landscape", dpi: 300, detailScale: 5000 }
+```
 
-## Export
+Print images include map title, region number, shapefile legend and attribution. They use
+white paper; the preview basemap and coloured region frames are excluded. TIFFs are
+lossless RGB print images, not GeoTIFFs. JPEG and TIFF include DPI metadata. PDF content
+is raster imagery. The detailScale setting controls cadastral tile requests independently
+of the printed map scale. The printed map fits the full approved region on the sheet.
 
-Load a shapefile, sign in, zoom to a scale where cadastral labels appear and click
-**Use current map scale**, then **Export cadastral PNG tiles**. Exports cover the entire
-shapefile extent, regardless of the current viewport. Browser image-size limits apply;
-very large combined PNGs require a larger scale denominator or a smaller area.
-Set print resolution to 300 DPI. Labels remain governed by the map service's rules.
+The exporter combines outline and label sublayers from the same MapServer into one
+request per tile and uses tiles up to 2048 pixels, respecting the server's image limits.
+For large extents it reduces source-image DPI first while preserving the requested
+cadastral detail scale. Output sheets remain at the configured print DPI. If the area
+still exceeds the request budget at 96 source DPI, it automatically selects a broader
+overview scale and displays a warning that some labels may be hidden. The actual scale,
+source DPI and request count are recorded in manifest.json.
+
+## Embedding
+
+Host the static files over HTTPS, then put the app URL in the Experience Builder Embed
+widget. Use ?compact=1 for a smaller map by default, or the Compact map button. The layout
+uses a compact widget panel beside the map, stacking on narrow screens. The iframe must
+permit JavaScript, file selection, downloads and sign-in dialogs. If using sandboxed iframe
+HTML, appropriate allowances include allow-scripts, allow-same-origin, allow-forms,
+allow-downloads and allow-popups. Test in the published experience as enterprise policies
+may restrict these operations.
+
+The embedded app does not automatically share the parent Experience Builder session.
+No credentials are hardcoded, persisted by this app, or sent through cross-frame messages.
+The map/token/export endpoints must allow the child app's hosted origin through CORS.
+For GitHub Pages that is https://YOUR-ACCOUNT.github.io, not the repository path or the
+parent experience.arcgis.com origin. A frontend cannot override a server's CORS policy.
+
+## Hosting and checks
+
+Use any static host with JavaScript MIME types for .mjs, VS Code Live Server, or run
+`python server.py` and open http://localhost:8000. Python is only a local preview helper.
+For GitHub Pages, select GitHub Actions under Settings > Pages; the included workflow
+publishes only the app files. Internet access is required for ArcGIS, shpjs and jsPDF.
+
+Run `node --test tests/export.test.mjs`. Checks cover configured sublayers, UI controls,
+region coverage, tile alignment, image formats/DPI, styles, output limits and cancellation.
+Live server authentication and published iframe behavior require a browser smoke test.

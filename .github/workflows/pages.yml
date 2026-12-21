@@ -22,7 +22,7 @@ jobs:
       - name: Prepare frontend files
         run: |
           mkdir -p _site
-          cp index.html tile-export.mjs shapefile-local.mjs _site/
+          cp index.html styles.css app.mjs config.mjs regions.mjs export-engine.mjs image-formats.mjs tile-export.mjs shapefile-local.mjs _site/
           touch _site/.nojekyll
       - uses: actions/upload-pages-artifact@v3
         with:

@@ -1,490 +1,65 @@
 <!doctype html>
 <html lang="en">
-
 <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no" />
-    <title>Crown Lands cadastral export</title>
-    <style>
-        html,
-        body,
-        arcgis-map {
-            height: 100%;
-            margin: 0;
-        }
-
-        calcite-panel {
-            width: min(320px, calc(100vw - 32px));
-            max-height: 80vh;
-        }
-
-        .upload-content {
-            display: grid;
-            gap: 10px;
-            padding: 10px;
-        }
-    </style>
-
-    <!-- Load the ArcGIS Maps SDK for JavaScript from CDN -->
-    <script type="module" src="https://js.arcgis.com/5.2/"></script>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Map export</title>
+  <link rel="stylesheet" href="./styles.css" />
 </head>
-
 <body>
-    <arcgis-map basemap="dark-gray-vector" center="-41.647, 36.41" zoom="2">
-        <arcgis-zoom slot="top-left"></arcgis-zoom>
-        <arcgis-popup slot="popup" default-popup-template-enabled></arcgis-popup>
-        <arcgis-expand slot="top-right" expand-icon="upload" expand-tooltip="Add a shapefile" expanded>
-            <calcite-panel heading="Add a shapefile" description="Create a FeatureLayer from a zipped shapefile.">
-                <div class="upload-content">
-                    <calcite-label>
-                        Crown Lands cadastral
-                        <calcite-switch id="cadastral-toggle" checked></calcite-switch>
-                    </calcite-label>
-                    <calcite-button id="cadastral-sign-in" appearance="outline" width="full">Sign in to cadastral
-                        layer</calcite-button>
-                    <calcite-notice id="cadastral-status" kind="danger" icon="exclamation-mark-triangle" hidden>
-                        <div slot="title">Cadastral layer unavailable</div>
-                        <div slot="message" id="cadastral-error"></div>
-                    </calcite-notice>
-                    <calcite-button
-                        href="https://developers.arcgis.com/javascript/latest/assets/sample-code/layers-featurelayer-shapefile/drp_county_boundary.zip"
-                        download target="_blank" rel="noopener" appearance="outline" icon-start="download" width="full">
-                        Download sample shapefile
-                    </calcite-button>
-                    <calcite-button id="choose-file" icon-start="upload" width="full">Choose a ZIP file</calcite-button>
-                    <input id="file-input" type="file" accept=".zip,application/zip" hidden />
-                    <calcite-notice id="upload-status" open icon="information" kind="info" aria-live="polite">
-                        <div slot="title" id="status-title">Ready to upload</div>
-                        <div slot="message" id="status-message">
-                            Choose a zipped shapefile containing its .prj file. Shapefiles are processed locally in your browser.
-                        </div>
-                    </calcite-notice>
-                    <div id="extent-details" hidden>
-                        <strong>Loaded shapefile extent</strong>
-                        <pre id="extent-values" style="white-space: pre-wrap; overflow-wrap: anywhere;"></pre>
-                    </div>
-                    <calcite-label>Export scale (1 : denominator)
-                        <input id="tile-scale" type="number" min="1" value="5000" />
-                    </calcite-label>
-                    <calcite-button id="use-map-scale" appearance="outline">Use current map scale</calcite-button>
-                    <calcite-button id="export-tiles" disabled>Export cadastral PNG tiles</calcite-button>
-                    <calcite-button id="cancel-tiles" appearance="outline" hidden>Cancel export</calcite-button>
-                    <calcite-label>Exported cadastral tiles
-                        <calcite-switch id="tiles-toggle" checked disabled></calcite-switch>
-                    </calcite-label>
-                    <div id="tile-progress" role="status" aria-live="polite"></div>
-                    <a id="tile-download" hidden download="cadastral-tiles.zip">Download cadastral PNG tiles ZIP</a>
-                    <calcite-link href="https://doc.esri.com/en/arcgis-online/latest/reference/shapefiles.html"
-                        target="_blank" rel="noopener" icon-end="launch">
-                        Shapefile requirements and limitations
-                    </calcite-link>
-                </div>
-            </calcite-panel>
-        </arcgis-expand>
-    </arcgis-map>
-
-    <script type="module">
-        import { toFeatureCollection } from "./shapefile-local.mjs";
-        import { planTiles, makeZip, worldFile, drawShapefile } from "./tile-export.mjs";
-        const [request, FeatureLayer, Field, Graphic, Polygon, MapImageLayer, identityManager, ServerInfo, webMercatorUtils, MediaLayer, ImageElement, ExtentAndRotationGeoreference, Extent] = await $arcgis.import([
-            "@arcgis/core/request.js",
-            "@arcgis/core/layers/FeatureLayer.js",
-            "@arcgis/core/layers/support/Field.js",
-            "@arcgis/core/Graphic.js",
-            "@arcgis/core/geometry/Polygon.js",
-            "@arcgis/core/layers/MapImageLayer.js",
-            "@arcgis/core/identity/IdentityManager.js",
-            "@arcgis/core/identity/ServerInfo.js",
-            "@arcgis/core/geometry/support/webMercatorUtils.js",
-            "@arcgis/core/layers/MediaLayer.js",
-            "@arcgis/core/layers/support/ImageElement.js",
-            "@arcgis/core/layers/support/ExtentAndRotationGeoreference.js",
-            "@arcgis/core/geometry/Extent.js",
-        ]);
-        const viewElement = document.querySelector("arcgis-map");
-        const chooseButton = document.getElementById("choose-file");
-        const fileInput = document.getElementById("file-input");
-        const status = document.getElementById("upload-status");
-        const statusTitle = document.getElementById("status-title");
-        const statusMessage = document.getElementById("status-message");
-        const extentDetails = document.getElementById("extent-details");
-        const extentValues = document.getElementById("extent-values");
-        let shapefileExtent = null;
-        let shapefileGeometries = [];
-        let exportController = null;
-        let downloadUrl = null;
-        let exportedTilesLayer = null;
-        let tileImageUrls = [];
-        await viewElement.viewOnReady();
-
-        const exportButton = document.getElementById("export-tiles");
-        const cancelButton = document.getElementById("cancel-tiles");
-        const progress = document.getElementById("tile-progress");
-        const tilesToggle = document.getElementById("tiles-toggle");
-        tilesToggle.addEventListener("calciteSwitchChange", () => {
-            if (exportedTilesLayer) exportedTilesLayer.visible = tilesToggle.checked;
-        });
-        document.getElementById("use-map-scale").addEventListener("click", () => {
-            document.getElementById("tile-scale").value = Math.round(viewElement.view.scale);
-        });
-        cancelButton.addEventListener("click", () => exportController?.abort());
-        exportButton.addEventListener("click", async () => {
-            const controller = new AbortController();
-            exportController = controller;
-            exportButton.disabled = true;
-            cancelButton.hidden = false;
-            const download = document.getElementById("tile-download");
-            download.hidden = true;
-            if (downloadUrl) URL.revokeObjectURL(downloadUrl);
-            let pendingImageUrls = [];
-            let pendingLayer = null;
-            try {
-                const extent = shapefileExtent.clone();
-                const exportGeometries = shapefileGeometries;
-                const view = viewElement.view;
-                const scale = Number(document.getElementById("tile-scale").value);
-                const dpi = 300;
-                // Calibrate against the view so its spatial-reference units and scale agree.
-                const resolution = view.resolution * (scale / view.scale) * (96 / dpi);
-                if (!Number.isFinite(scale) || scale <= 0) throw new Error("Enter a valid scale denominator.");
-                await identityManager.getCredential(cadastralLayer.url);
-                const metadata = (await request(cadastralLayer.url, {
-                    query: { f: "json" }, responseType: "json", signal: controller.signal,
-                })).data;
-                const tileSize = Math.min(1024, metadata.maxImageWidth || 1024, metadata.maxImageHeight || 1024);
-                const plan = planTiles(extent.toJSON(), resolution, tileSize);
-                const mosaicWidth = Math.round((plan.coverageExtent.xmax - extent.xmin) / resolution);
-                const mosaicHeight = Math.round((extent.ymax - plan.coverageExtent.ymin) / resolution);
-                if (mosaicWidth > 32767 || mosaicHeight > 32767 || mosaicWidth * mosaicHeight > 64_000_000) {
-                    throw new Error("Combined PNG is too large for the browser. Increase the scale denominator and export again.");
-                }
-                const mosaic = document.createElement("canvas");
-                mosaic.width = mosaicWidth;
-                mosaic.height = mosaicHeight;
-                const context = mosaic.getContext("2d");
-                if (!context) throw new Error("Unable to allocate the combined PNG canvas.");
-                const files = [];
-                const imageElements = [];
-                const manifest = {
-                    requestedExtent: extent.toJSON(), coverageExtent: plan.coverageExtent,
-                    scale, dpi, resolution, rows: plan.rows, columns: plan.columns, tiles: []
-                };
-                for (const [index, tile] of plan.tiles.entries()) {
-                    controller.signal.throwIfAborted();
-                    progress.textContent = `Requesting tile ${index + 1} of ${plan.tiles.length} at 1:${Math.round(scale)}…`;
-                    const sr = JSON.stringify(extent.spatialReference.toJSON());
-                    const result = (await request(cadastralLayer.url + "/export", {
-                        query: {
-                            f: "json", bbox: tile.bbox.join(","), bboxSR: sr, imageSR: sr,
-                            size: `${tile.width},${tile.height}`, dpi, format: "png32", transparent: true
-                        },
-                        responseType: "json", signal: controller.signal,
-                    })).data;
-                    if (result.error) throw new Error(result.error.message);
-                    if (!result.href || !result.extent) throw new Error("Server returned no image or extent.");
-                    const blob = (await request(result.href, {
-                        responseType: "blob", signal: controller.signal,
-                    })).data;
-                    const bytes = new Uint8Array(await blob.arrayBuffer());
-                    if (bytes[0] !== 137 || bytes[1] !== 80 || bytes[2] !== 78 || bytes[3] !== 71) {
-                        throw new Error("Server returned an error instead of a PNG image.");
-                    }
-                    const bitmap = await createImageBitmap(blob);
-                    const tileCanvas = document.createElement("canvas");
-                    tileCanvas.width = tile.width;
-                    tileCanvas.height = tile.height;
-                    try {
-                        if (bitmap.width !== tile.width || bitmap.height !== tile.height) {
-                            throw new Error("Server changed tile dimensions; cannot stitch tiles accurately.");
-                        }
-                        const tileContext = tileCanvas.getContext("2d");
-                        if (!tileContext) throw new Error("Unable to create tile image.");
-                        tileContext.drawImage(bitmap, 0, 0);
-                        drawShapefile(tileContext, exportGeometries, result.extent, tile.width, tile.height, dpi);
-                        context.drawImage(tileCanvas, tile.column * tileSize, tile.row * tileSize);
-                    } finally {
-                        bitmap.close();
-                    }
-                    const name = `tile_r${String(tile.row + 1).padStart(4, "0")}_c${String(tile.column + 1).padStart(4, "0")}`;
-                    const exportBlob = await new Promise((resolve, reject) => {
-                        tileCanvas.toBlob((image) => image ? resolve(image) : reject(new Error("Unable to encode tile PNG.")), "image/png");
-                    });
-                    tileCanvas.width = tileCanvas.height = 0;
-                    files.push({ name: name + ".png", data: new Uint8Array(await exportBlob.arrayBuffer()) });
-                    files.push({ name: name + ".pgw", data: worldFile(result.extent, result.width, result.height) });
-                    manifest.tiles.push({
-                        file: name + ".png", row: tile.row + 1, column: tile.column + 1,
-                        extent: result.extent, width: result.width, height: result.height
-                    });
-                    const imageUrl = URL.createObjectURL(blob);
-                    pendingImageUrls.push(imageUrl);
-                    imageElements.push(new ImageElement({
-                        image: imageUrl,
-                        georeference: new ExtentAndRotationGeoreference({
-                            extent: Extent.fromJSON({
-                                ...result.extent,
-                                spatialReference: result.extent.spatialReference || extent.spatialReference.toJSON()
-                            }),
-                        }),
-                    }));
-                }
-                controller.signal.throwIfAborted();
-                progress.textContent = "Creating combined PNG…";
-                const combined = await new Promise((resolve, reject) => {
-                    mosaic.toBlob((blob) => blob ? resolve(blob) : reject(new Error("Unable to encode combined PNG. Try a larger scale denominator.")), "image/png");
-                });
-                mosaic.width = mosaic.height = 0;
-                controller.signal.throwIfAborted();
-                files.push({ name: "cadastral_combined.png", data: new Uint8Array(await combined.arrayBuffer()) });
-                files.push({ name: "cadastral_combined.pgw", data: worldFile(plan.coverageExtent, mosaicWidth, mosaicHeight) });
-                manifest.combined = {
-                    file: "cadastral_combined.png", extent: plan.coverageExtent,
-                    width: mosaicWidth, height: mosaicHeight
-                };
-                files.push({ name: "manifest.json", data: JSON.stringify(manifest, null, 2) });
-                files.push({ name: "README.txt", data: "Cadastral PNG tiles and cadastral_combined.png include the uploaded shapefile in red (no basemap).\nRows run north to south; columns west to east. PNGs are transparent.\nEach PGW positions its PNG; spatial reference is in manifest.json.\nCoverage can extend beyond the requested extent by less than one output pixel.\nSet print resolution to 300 DPI for the selected nominal map scale; do not rely on PNG DPI metadata.\nBlank tiles may indicate no data or service scale restrictions.\n" });
-                pendingLayer = new MediaLayer({
-                    title: "Exported cadastral tiles",
-                    source: imageElements,
-                    visible: tilesToggle.checked,
-                });
-                await pendingLayer.load();
-                controller.signal.throwIfAborted();
-                // Replace previous tiles only after the complete new export is ready.
-                if (exportedTilesLayer) {
-                    viewElement.map.remove(exportedTilesLayer);
-                    exportedTilesLayer.destroy();
-                }
-                tileImageUrls.forEach((url) => URL.revokeObjectURL(url));
-                exportedTilesLayer = pendingLayer;
-                pendingLayer = null;
-                tileImageUrls = pendingImageUrls;
-                pendingImageUrls = [];
-                viewElement.map.add(exportedTilesLayer, 1);
-                tilesToggle.disabled = false;
-                downloadUrl = URL.createObjectURL(makeZip(files));
-                download.href = downloadUrl;
-                download.hidden = false;
-                download.click();
-                progress.textContent = `${plan.tiles.length} tiles added to the map. Tiles and combined PNG are ready in the ZIP below.`;
-            } catch (error) {
-                progress.textContent = controller.signal.aborted ? "Export cancelled." : `Export failed: ${error.message}`;
-            } finally {
-                pendingLayer?.destroy();
-                pendingImageUrls.forEach((url) => URL.revokeObjectURL(url));
-                exportController = null;
-                exportButton.disabled = !shapefileExtent;
-                cancelButton.hidden = true;
-            }
-        });
-
-        identityManager.registerServers([new ServerInfo({
-            server: "https://spatial.industry.nsw.gov.au/arcgis",
-            tokenServiceUrl: "https://spatial.industry.nsw.gov.au/arcgis/tokens/",
-            hasServer: true,
-            currentVersion: 10.91,
-        })]);
-        let cadastralLayer = new MapImageLayer({
-            title: "Crown Lands cadastral",
-            url: "https://spatial.industry.nsw.gov.au/arcgis/rest/services/CrownLands/CrownView_Cadastral/MapServer",
-            visible: true,
-        });
-        viewElement.map.add(cadastralLayer, 0);
-        const cadastralToggle = document.getElementById("cadastral-toggle");
-        cadastralToggle.addEventListener("calciteSwitchChange", () => {
-            cadastralLayer.visible = cadastralToggle.checked;
-        });
-        cadastralLayer.load().catch((error) => {
-            const cadastralStatus = document.getElementById("cadastral-status");
-            document.getElementById("cadastral-error").textContent =
-                "Sign in to retry. If your browser reports CORS, the NSW server must allow this site origin: " + location.origin + ". " +
-                `Request error: ${error.message}`;
-            cadastralStatus.hidden = false;
-            cadastralStatus.open = true;
-            console.error("Cadastral layer failed to load", error);
-        });
-        const signInButton = document.getElementById("cadastral-sign-in");
-        signInButton.addEventListener("click", async () => {
-            signInButton.loading = true;
-            signInButton.disabled = true;
-            const cadastralStatus = document.getElementById("cadastral-status");
-            try {
-                await identityManager.getCredential(cadastralLayer.url);
-                // A failed layer may retain its load error; replace it after sign-in.
-                const authenticatedLayer = new MapImageLayer({
-                    title: cadastralLayer.title,
-                    url: cadastralLayer.url,
-                    visible: cadastralToggle.checked,
-                });
-                try {
-                    await authenticatedLayer.load();
-                } catch (error) {
-                    authenticatedLayer.destroy();
-                    throw error;
-                }
-                viewElement.map.remove(cadastralLayer);
-                cadastralLayer.destroy();
-                cadastralLayer = authenticatedLayer;
-                viewElement.map.add(cadastralLayer, 0);
-                cadastralStatus.hidden = true;
-                cadastralStatus.open = false;
-            } catch (error) {
-                document.getElementById("cadastral-error").textContent =
-                    `Unable to sign in or load the cadastral layer: ${error.message}. If the browser reports CORS, ask the service administrator to allow ${location.origin} on the map, token and image endpoints.`;
-                cadastralStatus.hidden = false;
-                cadastralStatus.open = true;
-            } finally {
-                signInButton.loading = false;
-                signInButton.disabled = false;
-            }
-        });
-
-        chooseButton.addEventListener("click", () => fileInput.click());
-        fileInput.addEventListener("change", async () => {
-            const file = fileInput.files[0];
-            if (!file) {
-                return;
-            }
-
-            if (!/\.zip$/i.test(file.name)) {
-                showStatus("Choose a ZIP file", "The shapefile must be packaged in a .zip archive.", "danger");
-                fileInput.value = "";
-                return;
-            }
-
-            chooseButton.loading = true;
-            chooseButton.disabled = true;
-            fileInput.disabled = true;
-            showStatus("Loading shapefile", file.name);
-            try {
-                await generateFeatureCollection(file);
-                showStatus("Shapefile added", `${file.name} is ready to explore on the map.`, "success");
-            } catch (error) {
-                showStatus("Unable to add shapefile", error.message, "danger");
-            } finally {
-                chooseButton.loading = false;
-                chooseButton.disabled = false;
-                fileInput.disabled = false;
-                fileInput.value = "";
-            }
-        });
-
-        function showStatus(title, message, kind = "info") {
-            status.kind = kind;
-            status.icon =
-                kind === "danger" ? "exclamation-mark-triangle" : kind === "success" ? "check-circle" : "information";
-            statusTitle.textContent = title;
-            statusMessage.textContent = message;
-        }
-
-        async function generateFeatureCollection(file) {
-            const { default: shp } = await import("https://cdn.jsdelivr.net/npm/shpjs@6.2.0/dist/shp.esm.js");
-            const geojson = await shp(await file.arrayBuffer());
-            await addShapefileToMap(toFeatureCollection(geojson));
-        }
-
-        async function addShapefileToMap(featureCollection) {
-            // add the shapefile to the map and zoom to the feature collection extent
-            // if you want to persist the feature collection when you reload browser, you could store the
-            // collection in local storage by serializing the layer using featureLayer.toJson()
-            // see the 'Feature Collection in Local Storage' sample for an example of how to work with local storage
-            let sourceGraphics = [];
-
-            const layers = featureCollection.layers.map((layer) => {
-                const graphics = layer.featureSet.features.map((feature) => {
-                    const graphic = Graphic.fromJSON(feature);
-                    if (graphic.geometry) {
-                        graphic.geometry = webMercatorUtils.geographicToWebMercator(graphic.geometry);
-                    }
-                    return graphic;
-                });
-                sourceGraphics = sourceGraphics.concat(graphics);
-                const geometryType = graphics.find((graphic) => graphic.geometry)?.geometry.type;
-                const symbol = geometryType === "point" || geometryType === "multipoint"
-                    ? {
-                        type: "simple-marker", color: "red", size: 7,
-                        outline: { color: "red", width: 1 }
-                    }
-                    : geometryType === "polyline"
-                        ? { type: "simple-line", color: "red", width: 2 }
-                        : {
-                            type: "simple-fill", style: "none",
-                            outline: { color: "red", width: 2 }
-                        };
-                const featureLayer = new FeatureLayer({
-                    objectIdField: "FID",
-                    title: layer.layerDefinition.name || "Uploaded shapefile",
-                    source: graphics,
-                    renderer: { type: "simple", symbol },
-                    fields: layer.layerDefinition.fields.map((field) => {
-                        return Field.fromJSON(field);
-                    }),
-                });
-                return featureLayer;
-                // associate the feature with the popup on click to enable highlight and zoom to
-            });
-            // Query all features in each layer, then combine their bounds.
-            await Promise.all(layers.map((layer) => layer.load()));
-            const results = await Promise.all(layers.map((layer) => layer.queryExtent()));
-            const combinedExtent = results.reduce((extent, result) => {
-                if (!result.extent) return extent;
-                return extent ? extent.union(result.extent) : result.extent.clone();
-            }, null);
-            if (!combinedExtent) {
-                throw new Error("The shapefile contains no features with a spatial extent.");
-            }
-
-            const extentLayer = new FeatureLayer({
-                title: "Shapefile extent",
-                geometryType: "polygon",
-                spatialReference: combinedExtent.spatialReference,
-                objectIdField: "ObjectID",
-                fields: [
-                    { name: "ObjectID", type: "oid" },
-                    { name: "xmin", type: "double" },
-                    { name: "ymin", type: "double" },
-                    { name: "xmax", type: "double" },
-                    { name: "ymax", type: "double" },
-                ],
-                source: [new Graphic({
-                    geometry: Polygon.fromExtent(combinedExtent),
-                    attributes: {
-                        ObjectID: 1,
-                        xmin: combinedExtent.xmin,
-                        ymin: combinedExtent.ymin,
-                        xmax: combinedExtent.xmax,
-                        ymax: combinedExtent.ymax,
-                    },
-                })],
-                renderer: {
-                    type: "simple",
-                    symbol: {
-                        type: "simple-fill",
-                        color: [255, 193, 7, 0.08],
-                        outline: { color: [255, 193, 7, 1], width: 2, style: "dash" },
-                    },
-                },
-                popupTemplate: {
-                    title: "Shapefile extent",
-                    content: "xmin: {xmin}<br>ymin: {ymin}<br>xmax: {xmax}<br>ymax: {ymax}",
-                },
-            });
-            await extentLayer.load();
-            viewElement.map.addMany([...layers, extentLayer]);
-            shapefileExtent = combinedExtent;
-            shapefileGeometries = sourceGraphics.filter((graphic) => graphic.geometry)
-                .map((graphic) => graphic.geometry.toJSON());
-            if (!exportController) exportButton.disabled = false;
-            extentValues.textContent = JSON.stringify(shapefileExtent.toJSON(), null, 2);
-            extentDetails.hidden = false;
-            console.log("Loaded shapefile extent:", shapefileExtent.toJSON());
-            viewElement.goTo(sourceGraphics).catch((error) => {
-                if (error.name != "AbortError") {
-                    console.error(error);
-                }
-            });
-        }
-    </script>
+  <main class="workspace">
+    <section class="controls" aria-label="Map export controls">
+      <header class="widget-header"><h1>Map export</h1></header>
+      <div class="widget-body">
+        <div id="app-status" class="status" role="status" aria-live="polite">Connecting to cadastral layers…</div>
+        <button id="retry-signin" hidden>Sign in / retry</button>
+        <section class="step">
+          <h2>Upload shapefile</h2>
+          <button id="upload" class="primary upload-button" disabled>Upload ZIP</button>
+          <input id="file" type="file" accept=".zip,application/zip" hidden />
+          <p id="file-summary" class="hint">Choose a zipped shapefile.</p>
+        </section>
+        <section class="step">
+          <h2>Shapefile style</h2>
+          <fieldset id="style-controls" disabled>
+            <div class="fields three">
+              <label>Line colour<input id="stroke" type="color" value="#e32636" /></label>
+              <label>Width<input id="line-width" type="number" value="2" min="0.5" max="8" step="0.5" /></label>
+              <label>Point size<input id="point-size" type="number" value="7" min="2" max="24" /></label>
+            </div>
+            <div class="fields"><label>Fill colour<input id="fill" type="color" value="#e32636" /></label><label>Fill opacity <output id="opacity-value">0%</output><input id="fill-opacity" type="range" min="0" max="75" value="0" /></label></div>
+          </fieldset>
+        </section>
+        <section class="step">
+          <h2>Review regions</h2>
+          <fieldset id="region-controls" disabled>
+            <div class="fields"><label>Regions<select id="region-count"><option value="1">1 region</option><option value="2">2 regions</option><option value="3">3 regions</option></select></label><label>Divide<select id="split-direction"><option value="auto">Auto</option><option value="vertical">Side by side</option><option value="horizontal">Top to bottom</option></select></label></div>
+            <div id="region-list" class="region-list"></div>
+            <details><summary>Extent coordinates</summary><pre id="extent-values"></pre></details>
+            <button id="approve">Confirm regions</button>
+            <p id="approval-status" class="hint">Review the regions on the map.</p>
+          </fieldset>
+        </section>
+        <section class="step">
+          <h2>Export map sheets</h2>
+          <fieldset id="export-settings" disabled>
+            <label>Image format<select id="format"><option value="jpg">JPG</option><option value="tif">TIFF</option></select></label>
+            <label class="check"><input id="include-pdf" type="checkbox" checked /> Include a single PDF</label>
+            <button id="export" class="primary" disabled>Export map sheets</button>
+          </fieldset>
+          <button id="cancel" hidden>Cancel export</button>
+          <div id="export-progress" class="hint" role="status" aria-live="polite"></div>
+          <progress id="progress" max="100" value="0" hidden></progress>
+          <div id="downloads" class="downloads" hidden><strong>Downloads</strong><div id="download-links"></div></div>
+        </section>
+      </div>
+    </section>
+    <aside class="preview" aria-label="Map preview">
+      <div class="preview-toolbar"><h2>Map</h2><div class="toolbar-actions"><button id="fit" disabled>Fit area</button><button id="compact" aria-pressed="false">Compact map</button></div></div>
+      <div class="map-container"><arcgis-map basemap="gray-vector" center="146,-33" zoom="5"><arcgis-zoom slot="top-left"></arcgis-zoom><arcgis-popup slot="popup" default-popup-template-enabled></arcgis-popup></arcgis-map><div id="map-empty" class="map-empty">Upload a shapefile to show your area.</div></div>
+      <div class="preview-footer"><span class="key"><i></i> Shapefile</span><span>Cadastral outline &amp; labels</span></div>
+    </aside>
+  </main>
+  <script type="module" src="./app.mjs"></script>
 </body>
-
 </html>
