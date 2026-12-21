@@ -39,45 +39,7 @@ export function drawShapefile(context, geometries, extent, width, height, dpi = 
   context.restore();
 }
 
-export function planTiles(extent, resolution, size = 1024) {
-  if (!(Number.isFinite(resolution) && resolution > 0 && Number.isInteger(size) && size > 0)) {
-    throw new Error("Invalid export resolution or tile size.");
-  }
-  const width = extent.xmax - extent.xmin;
-  const height = extent.ymax - extent.ymin;
-  if (!(width > 0 && height > 0 && Number.isFinite(width + height))) {
-    throw new Error("The shapefile extent must have positive width and height.");
-  }
-  const pixelsX = Math.ceil(width / resolution);
-  const pixelsY = Math.ceil(height / resolution);
-  const columns = Math.ceil(pixelsX / size);
-  const rows = Math.ceil(pixelsY / size);
-  // Bound browser memory and request volume before allocating images.
-  if (rows * columns > 1000 || pixelsX * pixelsY > 150_000_000) {
-    throw new Error("Export is too large. Increase the scale denominator or use a smaller extent.");
-  }
-  const tiles = [];
-  for (let row = 0; row < rows; row++) {
-    for (let column = 0; column < columns; column++) {
-      const w = Math.min(size, pixelsX - column * size);
-      const h = Math.min(size, pixelsY - row * size);
-      const xmin = extent.xmin + column * size * resolution;
-      const ymax = extent.ymax - row * size * resolution;
-      tiles.push({ row, column, width: w, height: h,
-        bbox: [xmin, ymax - h * resolution, xmin + w * resolution, ymax] });
-    }
-  }
-  return { rows, columns, tiles, coverageExtent: { ...extent,
-    xmax: extent.xmin + pixelsX * resolution, ymin: extent.ymax - pixelsY * resolution } };
-}
-
-export function worldFile(extent, width, height) {
-  const x = (extent.xmax - extent.xmin) / width;
-  const y = (extent.ymax - extent.ymin) / height;
-  return [x, 0, 0, -y, extent.xmin + x / 2, extent.ymax - y / 2].join("\n") + "\n";
-}
-
-// ZIP "store" method: PNG data is already compressed; no external library needed.
+// ZIP store method packages print images and PDFs without an external library.
 const crcTable = Uint32Array.from({ length: 256 }, (_, value) => {
   for (let i = 0; i < 8; i++) value = (value >>> 1) ^ ((value & 1) ? 0xedb88320 : 0);
   return value >>> 0;

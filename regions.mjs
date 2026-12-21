@@ -12,16 +12,6 @@ export function splitExtent(extent, count, direction = "auto") {
   }));
 }
 
-// Expand around the region to fit the print frame; never crop the approved area.
-export function fitExtent(extent, width, height) {
-  const w = extent.xmax - extent.xmin, h = extent.ymax - extent.ymin;
-  const ratio = width / height;
-  const expandedW = Math.max(w, h * ratio), expandedH = Math.max(h, w / ratio);
-  const x = (extent.xmin + extent.xmax) / 2, y = (extent.ymin + extent.ymax) / 2;
-  return { ...extent, xmin: x - expandedW / 2, xmax: x + expandedW / 2,
-    ymin: y - expandedH / 2, ymax: y + expandedH / 2 };
-}
-
 export function pageSize(paper, orientation, dpi) {
   if (![150, 300, 400].includes(dpi)) throw new Error("Choose a supported output DPI.");
   if (!["a4", "a3"].includes(paper) || !["portrait", "landscape"].includes(orientation)) throw new Error("Invalid paper size.");

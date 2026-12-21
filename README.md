@@ -66,11 +66,27 @@ parent experience.arcgis.com origin. A frontend cannot override a server's CORS 
 
 ## Hosting and checks
 
-Use any static host with JavaScript MIME types for .mjs, VS Code Live Server, or run
-`python server.py` and open http://localhost:8000. Python is only a local preview helper.
+Use VS Code Live Server or any static host with JavaScript MIME types for .mjs.
+The project is entirely frontend JavaScript; no Python server is needed.
 For GitHub Pages, select GitHub Actions under Settings > Pages; the included workflow
 publishes only the app files. Internet access is required for ArcGIS, shpjs and jsPDF.
 
 Run `node --test tests/export.test.mjs`. Checks cover configured sublayers, UI controls,
 region coverage, tile alignment, image formats/DPI, styles, output limits and cancellation.
 Live server authentication and published iframe behavior require a browser smoke test.
+
+## Files in this project
+
+| File | Purpose |
+| --- | --- |
+| index.html | Widget controls and map container |
+| styles.css | Widget layout and styling |
+| app.mjs | Upload, sign-in, preview and UI workflow |
+| config.mjs | Layer URLs and export defaults; edit this for configuration |
+| shapefile-local.mjs | Browser shapefile geometry conversion |
+| regions.mjs | Region splitting, page dimensions and tile planning |
+| export-engine.mjs | Request map tiles and create per-region images and PDF |
+| image-formats.mjs | TIFF and JPEG encoding with print DPI |
+| tile-export.mjs | Draw shapefile overlays and package ZIP downloads |
+| tests/export.test.mjs | Functional checks for the exporter |
+| .github/workflows/pages.yml | GitHub Pages deployment |
