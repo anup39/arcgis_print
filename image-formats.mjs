@@ -1,5 +1,5 @@
 // Baseline uncompressed RGB TIFF. Resolution tags encode the selected print DPI.
-// This is a print image, not a GeoTIFF (page furniture is included).
+// This is a map image, not a GeoTIFF; geographic bounds are in manifest.json.
 export function encodeTIFF(rgba, width, height, dpi = 300) {
   if (!Number.isInteger(width) || !Number.isInteger(height) || width < 1 || height < 1 || rgba.length !== width * height * 4) {
     throw new Error("Invalid TIFF pixel data.");

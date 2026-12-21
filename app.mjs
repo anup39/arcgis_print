@@ -54,11 +54,9 @@ async function initialize() {
   await mapElement.viewOnReady();
   const view = mapElement.view, map = mapElement.map;
   const defaults = CONFIG.exportDefaults;
-  $("map-title").value = defaults.title;
   $("paper").value = defaults.paper;
   $("orientation").value = defaults.orientation;
   $("dpi").value = String(defaults.dpi);
-  $("detail-scale").value = String(defaults.detailScale);
   function updateResolutionChoices() {
     for (const option of $("dpi").options) {
       const size = pageSize($("paper").value, $("orientation").value, Number(option.value));
@@ -159,10 +157,6 @@ async function initialize() {
   });
   for (const id of ["stroke", "line-width", "point-size", "fill", "fill-opacity"]) $(id).addEventListener("input", applyStyle);
   for (const id of ["region-count", "split-direction"]) $(id).addEventListener("change", updateRegions);
-  $("use-scale").addEventListener("click", () => {
-    $("detail-scale").value = Math.max(100, Math.min(5_000_000, Math.round(view.scale)));
-    invalidateDownloads();
-  });
 
   async function loadSources() {
     state.busy = true; syncControls(); invalidateDownloads();
@@ -209,14 +203,12 @@ async function initialize() {
     const controller = new AbortController(); state.controller = controller; state.busy = true;
     syncControls(); invalidateDownloads(); $("cancel").hidden = false; $("progress").hidden = false;
     try {
-      const options = { title: $("map-title").value.trim(), paper: $("paper").value,
+      const options = { paper: $("paper").value,
         orientation: $("orientation").value, dpi: Number($("dpi").value),
-        detailScale: Number($("detail-scale").value), format: $("format").value,
+        format: $("format").value,
         includePDF: $("include-pdf").checked, style: style() };
-      if (!(options.detailScale >= 100 && options.detailScale <= 5_000_000)) throw new Error("Choose a detail scale between 100 and 5,000,000.");
-      const resolution = view.resolution * (options.detailScale / view.scale) * 96 / options.dpi;
       const result = await exportMaps({ request, Extent, regions: state.regions, sources: state.sources,
-        geometries: state.graphics, options, resolution, signal: controller.signal,
+        geometries: state.graphics, options, signal: controller.signal,
         onProgress: (message, percent) => { $("export-progress").textContent = message; $("progress").value = percent; } });
       addDownload("map_sheets.zip", result.zip, "Download all map sheets (ZIP)");
       for (const { name, blob } of result.artifacts) addDownload(name, blob);

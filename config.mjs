@@ -9,14 +9,14 @@ export const LABEL_SUBLAYER_IDS = null;
 export const CONFIG = {
   outline: { title: "Cadastral outline", url: OUTLINE_LAYER_URL, sublayerIds: OUTLINE_SUBLAYER_IDS },
   labels: { title: "Cadastral labels", url: LABEL_LAYER_URL, sublayerIds: LABEL_SUBLAYER_IDS },
-  exportDefaults: { title: "Crown public road", paper: "a3", orientation: "landscape", dpi: 300, detailScale: 5000 },
+  exportDefaults: { paper: "a3", orientation: "landscape", dpi: 300 },
   tokenServers: [{
     server: "https://spatial.industry.nsw.gov.au/arcgis",
     tokenServiceUrl: "https://spatial.industry.nsw.gov.au/arcgis/tokens/",
     hasServer: true,
   }],
   // Bounds keep export work predictable inside an embedded browser tab.
-  maxTiles: 600,
+  preferredTileRequests: 600,
   maxPagePixels: 24_000_000,
   maxDownloadBytes: 250_000_000,
 };
