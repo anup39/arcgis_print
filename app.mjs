@@ -8,6 +8,10 @@ const state = { layers: [], graphics: [], extent: null, regions: [], approved: f
 const colours = ["#177e89", "#9a5ad1", "#d08013"];
 function status(message, error = false) { $("app-status").textContent = message; $("app-status").classList.toggle("error", error); }
 function friendlyError(error) {
+  const codes = [error.code, error.details?.httpStatus, error.details?.raw?.code, error.details?.raw?.error?.code];
+  if (codes.some((code) => Number(code) === 403) || /403|GWM_0003|permissions to access/i.test(error.message || "")) {
+    return "ArcGIS Online denied access to the service proxy (403). Check the layer item's sharing and stored service credentials. A private item may also require ArcGIS Online sign-in.";
+  }
   return `${error.message || error}. If the browser reports CORS, the service must allow ${location.origin}, including its token and image endpoints.`;
 }
 function style() {
@@ -164,8 +168,8 @@ async function initialize() {
     const pending = [];
     try {
       const settings = [CONFIG.outline, CONFIG.labels].map(resolveMapService).filter(Boolean);
-      // Prompt once for this secured server, then reuse the credential for both sublayers.
-      if (settings.length) await identityManager.getCredential(settings[0].url);
+      // Let the SDK load the Online service proxy. Do not force a separate
+      // username/password sign-in to the original standalone NSW server.
       if (!settings.length) throw new Error("Enable and configure at least one map service.");
       // Identical services with identical sublayers need only one request per tile.
       const unique = settings.filter((setting, i) => settings.findIndex((s) => s.url === setting.url && JSON.stringify(s.sublayerIds) === JSON.stringify(setting.sublayerIds)) === i);

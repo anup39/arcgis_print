@@ -4,7 +4,7 @@ import { splitExtent, pageSize, detailTiles, iterateTiles } from "../regions.mjs
 import { encodeTIFF, encodeImage } from "../image-formats.mjs";
 import { prepareExport, exportMaps, combineSources } from "../export-engine.mjs";
 import { drawShapefile } from "../tile-export.mjs";
-import { CONFIG, resolveMapService } from "../config.mjs";
+import { CONFIG, resolveMapService, CADASTRAL_SERVICE_URL, exportImageRequest } from "../config.mjs";
 import { readFileSync } from "node:fs";
 import { printSymbolFactor, selectedDefinitions, dynamicPrintLayers, imagePlacement, automaticServiceScale, mapImageDimensions, pdfImagePlacement } from "../print-rendering.mjs";
 
@@ -12,10 +12,23 @@ const extent = { xmin: 10, ymin: 20, xmax: 3010, ymax: 6020, spatialReference: {
 test("widget uses only outline 23 and labels 1 from the shared MapServer", () => {
   const outline = resolveMapService(CONFIG.outline), labels = resolveMapService(CONFIG.labels);
   assert.equal(outline.url, labels.url);
+  assert.equal(outline.url, CADASTRAL_SERVICE_URL);
+  assert.ok(outline.url.startsWith("https://utility.arcgis.com/usrsvcs/"));
+  assert.deepEqual(CONFIG.tokenServers, []);
   assert.ok(outline.url.endsWith("/MapServer"));
   assert.deepEqual(outline.sublayerIds, [23]);
   assert.deepEqual(labels.sublayerIds, [1]);
   assert.throws(() => resolveMapService({ url: "https://example.test/MapServer/1?token=secret" }));
+});
+
+test("proxy exports keep raw images behind the proxy even when href points to NSW", () => {
+  const query = { f: "json", bbox: "1,2,3,4", dynamicLayers: "[]" };
+  const result = exportImageRequest(CADASTRAL_SERVICE_URL, "https://spatial.industry.nsw.gov.au/arcgisoutput/image.png", query);
+  assert.equal(result.url, CADASTRAL_SERVICE_URL + "/export");
+  assert.equal(result.query.f, "image");
+  assert.equal(result.query.bbox, query.bbox);
+  assert.equal(query.f, "json");
+  assert.equal(exportImageRequest("https://example.test/MapServer", "https://example.test/image.png", query).url, "https://example.test/image.png");
 });
 
 test("map-first widget retains export controls and starts over Sydney", () => {
